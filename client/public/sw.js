@@ -1,6 +1,14 @@
 // Minimal service worker so the app is installable on mobile (PWA)
-const CACHE = "chatapp-v2";
-const CORE = ["/", "/index.html", "/manifest.webmanifest", "/icon.svg"];
+const CACHE = "chatapp-v3";
+const CORE = [
+  "/",
+  "/index.html",
+  "/manifest.webmanifest",
+  "/icon.svg",
+  "/icon-192.png",
+  "/icon-512.png",
+  "/apple-touch-icon.png",
+];
 self.addEventListener("install", (e) => {
   e.waitUntil(
     caches

@@ -4,7 +4,39 @@ import twemoji from "twemoji";
 
 // Same-origin by default (Express serves the built React app).
 // If you host frontend and backend separately (Vercel + Render), set VITE_API_URL=https://your-backend-url
-const API = import.meta.env.VITE_API_URL || "";
+const API = (import.meta.env.VITE_API_URL || "").replace(/\/+$/, "");
+const waitMs = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+// Free hosts (Render) sleep when idle. The first request can fail/time out while
+// the server wakes, so auth calls retry network failures and 502/503/504 a few
+// times instead of immediately showing the browser's raw "Failed to fetch".
+async function fetchJsonWithRetry(path, options = {}, attempts = 6) {
+  let lastError = null;
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    try {
+      const res = await fetch(API + path, options);
+      const data = await res.json().catch(() => ({}));
+      if ([502, 503, 504].includes(res.status) && attempt < attempts - 1) {
+        await waitMs(2500 + attempt * 2500);
+        continue;
+      }
+      return { res, data };
+    } catch (err) {
+      lastError = err;
+      if (attempt < attempts - 1) await waitMs(2500 + attempt * 2500);
+    }
+  }
+  throw lastError || new Error("Could not reach the server");
+}
+function friendlyAuthError(err) {
+  const msg = err?.message || "";
+  if (
+    err?.name === "TypeError" ||
+    /failed to fetch|networkerror|load failed/i.test(msg)
+  ) {
+    return "Could not reach the server. It may be waking up from sleep (free hosting can take up to a minute) — please wait a moment and try again. If you are running this locally, start the backend with npm start in the server folder.";
+  }
+  return msg || "Something went wrong. Please try again.";
+}
 const EMOJIS = [
   "😀",
   "😂",
@@ -131,7 +163,7 @@ const IconSun = () => (
     aria-hidden="true"
   >
     <circle cx="12" cy="12" r="4" />
-    <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
+    <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4-1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
   </svg>
 );
 const IconPaperclip = () => (
@@ -343,23 +375,72 @@ export default function App() {
     [token],
   );
 
+  // Wake a sleeping free backend as soon as the (possibly cached PWA) login
+  // page opens, so the first real login attempt does not hit a cold start.
+  useEffect(() => {
+    if (token) return undefined;
+    let cancelled = false;
+    (async () => {
+      for (let i = 0; i < 18 && !cancelled; i++) {
+        try {
+          const res = await fetch(API + "/api/health");
+          if (res.ok) break;
+        } catch {
+          /* server still waking/offline: keep trying quietly */
+        }
+        await waitMs(4000);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [token]);
+
   // ---------- PWA install prompt ----------
   useEffect(() => {
+    if (window.__deferredInstallPrompt)
+      setDeferredInstall(window.__deferredInstallPrompt);
     const handler = (e) => {
       e.preventDefault();
+      window.__deferredInstallPrompt = e;
       setDeferredInstall(e);
     };
+    const installed = () => {
+      window.__deferredInstallPrompt = null;
+      setDeferredInstall(null);
+      setInstallModal(false);
+      toast("✅ ChatApp installed — check your home screen");
+    };
     window.addEventListener("beforeinstallprompt", handler);
-    return () => window.removeEventListener("beforeinstallprompt", handler);
+    window.addEventListener("appinstalled", installed);
+    return () => {
+      window.removeEventListener("beforeinstallprompt", handler);
+      window.removeEventListener("appinstalled", installed);
+    };
   }, []);
 
   const installNow = async () => {
-    if (!deferredInstall) return;
-    deferredInstall.prompt();
-    await deferredInstall.userChoice;
+    const promptEvent = deferredInstall || window.__deferredInstallPrompt;
+    if (!promptEvent) {
+      setInstallModal(true);
+      return;
+    }
+    try {
+      promptEvent.prompt(); // Android Chrome: shows the native Install dialog directly
+      await promptEvent.userChoice;
+    } catch {
+      /* prompt already shown/used */
+    }
+    window.__deferredInstallPrompt = null;
     setDeferredInstall(null);
     setInstallModal(false);
-    toast("📱 App installing… check your home screen");
+  };
+  // Install buttons: go straight to Chrome's install prompt when Android has
+  // offered it; only fall back to the instructions menu when no prompt exists
+  // (e.g. iPhone Safari, or the app is already installed).
+  const openInstall = () => {
+    if (deferredInstall || window.__deferredInstallPrompt) installNow();
+    else setInstallModal(true);
   };
 
   // ---------- Auth ----------
@@ -367,12 +448,15 @@ export default function App() {
     setAuthBusy(true);
     setAuthError("");
     try {
-      const res = await fetch(API + "/api/auth/login", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password }),
-      });
-      const data = await res.json();
+      const { res, data } = await fetchJsonWithRetry(
+        "/api/auth/login",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email, password }),
+        },
+        7,
+      );
       if (!res.ok) throw new Error(data.error || "Login failed");
       localStorage.setItem("chat_token", data.token);
       localStorage.setItem("chat_me", JSON.stringify(data.user));
@@ -380,7 +464,7 @@ export default function App() {
       setMe(data.user);
       toast("Welcome back! 👋");
     } catch (e) {
-      setAuthError(e.message);
+      setAuthError(friendlyAuthError(e));
     } finally {
       setAuthBusy(false);
     }
@@ -401,16 +485,19 @@ export default function App() {
     setAuthBusy(true);
     setAuthError("");
     try {
-      const res = await fetch(API + "/api/auth/register", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: authName.trim(),
-          email: authEmail.trim(),
-          password: authPassword,
-        }),
-      });
-      const data = await res.json();
+      const { res, data } = await fetchJsonWithRetry(
+        "/api/auth/register",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            name: authName.trim(),
+            email: authEmail.trim(),
+            password: authPassword,
+          }),
+        },
+        4,
+      );
       if (!res.ok) throw new Error(data.error || "Registration failed");
       localStorage.setItem("chat_token", data.token);
       localStorage.setItem("chat_me", JSON.stringify(data.user));
@@ -418,7 +505,7 @@ export default function App() {
       setMe(data.user);
       toast("Account created! 🎉");
     } catch (err) {
-      setAuthError(err.message);
+      setAuthError(friendlyAuthError(err));
     } finally {
       setAuthBusy(false);
     }
@@ -1049,7 +1136,7 @@ export default function App() {
                 className="icon-btn"
                 title="Download / Install app"
                 type="button"
-                onClick={() => setInstallModal(true)}
+                onClick={openInstall}
               >
                 <IconDownload />
               </button>
@@ -1182,11 +1269,7 @@ export default function App() {
             )}
           </div>
           <div className="side-bottom">
-            <button
-              className="install-btn"
-              type="button"
-              onClick={() => setInstallModal(true)}
-            >
+            <button className="install-btn" type="button" onClick={openInstall}>
               📱 Install App on Mobile
             </button>
             <small className="muted center">
@@ -1261,7 +1344,7 @@ export default function App() {
                   className="icon-btn"
                   title="Download / Install app"
                   type="button"
-                  onClick={() => setInstallModal(true)}
+                  onClick={openInstall}
                 >
                   <IconDownload />
                 </button>
