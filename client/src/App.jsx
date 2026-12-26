@@ -131,7 +131,7 @@ const IconSun = () => (
     aria-hidden="true"
   >
     <circle cx="12" cy="12" r="4" />
-    <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
+    <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4-1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
   </svg>
 );
 const IconPaperclip = () => (
@@ -233,7 +233,18 @@ export default function App() {
   const [token, setToken] = useState(
     () => localStorage.getItem("chat_token") || "",
   );
-  const [me, setMe] = useState(null);
+  // Cache my profile too, so a refresh opens straight into chats with no flash.
+  const [me, setMe] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem("chat_me") || "null");
+    } catch {
+      return null;
+    }
+  });
+  // false while the saved login is still being verified — splash shows, login never flashes.
+  const [authChecked, setAuthChecked] = useState(
+    () => !localStorage.getItem("chat_token"),
+  );
   const [mode, setMode] = useState("login"); // login | register
   const [authName, setAuthName] = useState("");
   const [authEmail, setAuthEmail] = useState("");
@@ -364,6 +375,7 @@ export default function App() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Login failed");
       localStorage.setItem("chat_token", data.token);
+      localStorage.setItem("chat_me", JSON.stringify(data.user));
       setToken(data.token);
       setMe(data.user);
       toast("Welcome back! 👋");
@@ -401,6 +413,7 @@ export default function App() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Registration failed");
       localStorage.setItem("chat_token", data.token);
+      localStorage.setItem("chat_me", JSON.stringify(data.user));
       setToken(data.token);
       setMe(data.user);
       toast("Account created! 🎉");
@@ -413,6 +426,7 @@ export default function App() {
 
   const logout = () => {
     localStorage.removeItem("chat_token");
+    localStorage.removeItem("chat_me");
     localStorage.removeItem("chat_active");
     if (socketRef.current) socketRef.current.disconnect();
     window.location.reload();
@@ -420,22 +434,37 @@ export default function App() {
 
   // ---------- Load app data + socket when logged in ----------
   useEffect(() => {
-    if (!token) return;
+    if (!token) {
+      setAuthChecked(true);
+      return;
+    }
     let cancelled = false;
     (async () => {
-      try {
-        const [meRes, usersRes] = await Promise.all([
-          apiFetch("/api/me"),
-          apiFetch("/api/users"),
-        ]);
-        if (!meRes.ok) {
-          logout();
-          return;
+      // Verify the saved login, retrying while the server wakes up / network
+      // hiccups — a refresh must NEVER flash the login page. Only a real 401
+      // (invalid token) sends the user back to login.
+      let myUser = null;
+      while (!cancelled && !myUser) {
+        try {
+          const meRes = await apiFetch("/api/me");
+          if (meRes.status === 401) {
+            logout();
+            return;
+          }
+          if (!meRes.ok) throw new Error("Server busy");
+          myUser = await meRes.json();
+        } catch {
+          await new Promise((r) => setTimeout(r, 2000)); // keep splash, try again
         }
-        const myUser = await meRes.json();
+      }
+      if (cancelled) return;
+      localStorage.setItem("chat_me", JSON.stringify(myUser));
+      setMe(myUser);
+      setAuthChecked(true);
+      try {
+        const usersRes = await apiFetch("/api/users");
         const userList = usersRes.ok ? await usersRes.json() : []; // my added contacts only
         if (cancelled) return;
-        setMe(myUser);
         setUsers(userList);
         // Load last-message preview for every contact (shows after refresh/restart too)
         if (userList.length) {
@@ -836,7 +865,7 @@ export default function App() {
   };
 
   // ---------- Render ----------
-  if (token && !me) {
+  if (!authChecked && !me) {
     return (
       <section className={"auth-wrap" + (theme === "dark" ? " dark" : "")}>
         <div className="splash">
