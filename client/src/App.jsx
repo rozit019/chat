@@ -1282,6 +1282,18 @@ export default function App() {
                       )}
                       <div className={"msg-row" + (mine ? " mine" : "")}>
                         <div className="bubble-wrap">
+                          <button
+                            type="button"
+                            className="msg-menu-btn"
+                            title="React or delete"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setMenuMsgId(menuOpen ? null : msg.id);
+                              setReactMsgId(null);
+                            }}
+                          >
+                            ⌄
+                          </button>
                           <div className="bubble">
                             {msg.type === "image" && msg.url && (
                               <img
@@ -1320,18 +1332,6 @@ export default function App() {
                             <span className="time">
                               {fmtTime(msg.createdAt)} {mine ? "✓✓" : ""}
                             </span>
-                            <button
-                              type="button"
-                              className="msg-menu-btn"
-                              title="React or delete"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setMenuMsgId(menuOpen ? null : msg.id);
-                                setReactMsgId(null);
-                              }}
-                            >
-                              ⌄
-                            </button>
                           </div>
                           {Object.keys(reactionGroups).length > 0 && (
                             <div className="reactions">
