@@ -1205,6 +1205,7 @@ input {
   height: 16px;
   vertical-align: -0.18em;
 }
+
 /* ---- React/Delete arrow beside the bubble, never over the message (v6) ---- */
 .msg-row {
   padding: 0 34px;
@@ -1254,4 +1255,22 @@ input {
   .bubble-wrap {
     max-width: 88%;
   }
+}
+
+/* ---- Keep Install button always visible, even on mobile (v7) ---- */
+.sidebar {
+  min-height: 0;
+}
+.side-top {
+  flex-shrink: 0;
+}
+.user-list {
+  flex: 1 1 auto;
+  min-height: 0;
+} /* list scrolls inside, bottom bar stays pinned */
+.side-bottom {
+  flex-shrink: 0;
+}
+.chat-header .icon-btn {
+  flex-shrink: 0;
 }
