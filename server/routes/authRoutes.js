@@ -50,9 +50,15 @@ router.post("/auth/login", async (req, res) => {
     if (!user)
       return res
         .status(401)
-        .json({ error: "No account found with this email" });
+        .json({
+          error:
+            "No account found with this email. Tap Register above to create your account.",
+        });
     const ok = await bcrypt.compare(password, user.passwordHash);
-    if (!ok) return res.status(401).json({ error: "Wrong password" });
+    if (!ok)
+      return res
+        .status(401)
+        .json({ error: "Wrong password for this email. Please try again." });
     res.json({ token: signToken(user), user: fmtUser(user) });
   } catch (e) {
     console.error(e);

@@ -10,5 +10,10 @@
     "server": "npm --prefix server run dev",
     "client": "npm --prefix client run dev"
   },
-  "engines": { "node": ">=18" }
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "twemoji": "^14.0.2"
+  }
 }

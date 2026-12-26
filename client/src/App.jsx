@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useCallback, Fragment } from "react";
 import { io } from "socket.io-client";
+import twemoji from "twemoji";
 
 // Same-origin by default (Express serves the built React app).
 // If you host frontend and backend separately (Vercel + Render), set VITE_API_URL=https://your-backend-url
@@ -42,6 +43,22 @@ const fmtTime = (ts) =>
   new Date(ts).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 const mediaSrc = (url) =>
   !url ? "" : url.startsWith("http") ? url : API + url;
+// Render emojis as colorful Twemoji images (iPhone-style, identical on every device).
+// Text is HTML-escaped first so message content can never inject markup.
+const renderRichText = (text = "") => {
+  const escaped = String(text)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+  const html = twemoji.parse(escaped, {
+    base: "https://cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/",
+    folder: "svg",
+    ext: ".svg",
+    className: "emoji-img",
+  });
+  return { __html: html };
+};
 const AVATAR_COLORS = [
   "linear-gradient(135deg,#7c3aed,#2563eb)",
   "linear-gradient(135deg,#059669,#0ea5e9)",
@@ -86,6 +103,113 @@ const IconDownload = () => (
     <path d="M4 21h16" />
   </svg>
 );
+const IconMoon = () => (
+  <svg
+    viewBox="0 0 24 24"
+    width="18"
+    height="18"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2.2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z" />
+  </svg>
+);
+const IconSun = () => (
+  <svg
+    viewBox="0 0 24 24"
+    width="18"
+    height="18"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2.2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <circle cx="12" cy="12" r="4" />
+    <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
+  </svg>
+);
+const IconPaperclip = () => (
+  <svg
+    viewBox="0 0 24 24"
+    width="20"
+    height="20"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2.1"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <path d="m21 12.4-8.5 8.3a5.2 5.2 0 0 1-7.4-7.2l9.7-9.5a3.4 3.4 0 0 1 4.8 4.8l-9.7 9.5a1.7 1.7 0 0 1-2.4-2.4l8.4-8.2" />
+  </svg>
+);
+const IconSmile = () => (
+  <svg
+    viewBox="0 0 24 24"
+    width="21"
+    height="21"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2.1"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <circle cx="12" cy="12" r="9" />
+    <path d="M8.5 14.5s1.2 2 3.5 2 3.5-2 3.5-2" />
+    <path d="M9 9.5h.01M15 9.5h.01" strokeWidth="2.8" />
+  </svg>
+);
+const IconSend = () => (
+  <svg
+    viewBox="0 0 24 24"
+    width="19"
+    height="19"
+    fill="currentColor"
+    aria-hidden="true"
+  >
+    <path d="M3.4 20.4 21.8 12 3.4 3.6l2.6 6.9L14 12 6 13.5l-2.6 6.9Z" />
+  </svg>
+);
+const IconEye = () => (
+  <svg
+    viewBox="0 0 24 24"
+    width="19"
+    height="19"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2.1"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z" />
+    <circle cx="12" cy="12" r="3" />
+  </svg>
+);
+const IconEyeOff = () => (
+  <svg
+    viewBox="0 0 24 24"
+    width="19"
+    height="19"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2.1"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <path d="M9.9 4.9A9.6 9.6 0 0 1 12 5c6.5 0 10 7 10 7a17.6 17.6 0 0 1-2.9 3.7M6.6 6.6C3.8 8.7 2 12 2 12s3.5 7 10 7c1.5 0 2.9-.4 4.1-1" />
+    <path d="m3 3 18 18" />
+    <path d="M9.9 9.9a3 3 0 0 0 4.2 4.2" />
+  </svg>
+);
 const IconLogout = () => (
   <svg
     viewBox="0 0 24 24"
@@ -116,13 +240,22 @@ export default function App() {
   const [authPassword, setAuthPassword] = useState("");
   const [authError, setAuthError] = useState("");
   const [authBusy, setAuthBusy] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirm, setShowConfirm] = useState(false);
+  const [authConfirm, setAuthConfirm] = useState("");
+  const [theme, setTheme] = useState(
+    () =>
+      localStorage.getItem("chat_theme") ||
+      (window.matchMedia &&
+      window.matchMedia("(prefers-color-scheme: dark)").matches
+        ? "dark"
+        : "light"),
+  );
 
   // chat
   const [users, setUsers] = useState([]);
   const [online, setOnline] = useState([]);
-  const [activeUserId, setActiveUserId] = useState(
-    () => localStorage.getItem("chat_active") || "",
-  );
+  const [activeUserId, setActiveUserId] = useState(""); // never auto-open a chat on load
   const [messages, setMessages] = useState([]);
   const [unread, setUnread] = useState({});
   const [lastPreview, setLastPreview] = useState({});
@@ -151,6 +284,7 @@ export default function App() {
   const messagesBoxRef = useRef(null);
   const inputRef = useRef(null);
   const fileRef = useRef(null);
+  const historyPushedRef = useRef(false);
 
   useEffect(() => {
     activeRef.current = activeUserId;
@@ -161,6 +295,21 @@ export default function App() {
   useEffect(() => {
     usersRef.current = users;
   }, [users]);
+  useEffect(() => {
+    localStorage.setItem("chat_theme", theme);
+  }, [theme]);
+  const toggleTheme = () => setTheme((t) => (t === "dark" ? "light" : "dark"));
+  // Android/browser Back while a chat is open -> back to chat list (not out of the app)
+  useEffect(() => {
+    const onPop = () => {
+      if (chatOpen) {
+        setChatOpen(false);
+        historyPushedRef.current = false;
+      }
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, [chatOpen]);
 
   const toast = useCallback((msg, ms = 2800) => {
     setToastMsg(msg);
@@ -229,6 +378,12 @@ export default function App() {
     e.preventDefault();
     if (mode === "login") {
       doLogin(authEmail.trim(), authPassword);
+      return;
+    }
+    if (authPassword !== authConfirm) {
+      setAuthError(
+        "Passwords do not match. Type the same password in both boxes.",
+      );
       return;
     }
     setAuthBusy(true);
@@ -306,11 +461,6 @@ export default function App() {
           if (!cancelled && Object.keys(previews).length)
             setLastPreview((pp) => ({ ...previews, ...pp }));
         }
-        // restore last opened chat (desktop)
-        const savedActive = localStorage.getItem("chat_active") || "";
-        if (savedActive && userList.some((u) => u.id === savedActive)) {
-          openChat(savedActive, userList);
-        }
       } catch {
         /* offline */
       }
@@ -340,7 +490,12 @@ export default function App() {
                     : last.type === "video"
                       ? "🎥 Video"
                       : last.text;
-              if (u.id === activeRef.current && ms.length) setMessages(ms);
+              if (u.id === activeRef.current && ms.length) {
+                setMessages((prev) => {
+                  const sig = (a) => a.map((m) => m.id).join(",");
+                  return sig(prev) === sig(ms) ? prev : ms;
+                });
+              }
             } catch {
               /* ignore */
             }
@@ -486,12 +641,34 @@ export default function App() {
   };
 
   // ---------- Chat actions ----------
+  const goBackToList = () => {
+    setChatOpen(false);
+    if (historyPushedRef.current) {
+      historyPushedRef.current = false;
+      try {
+        window.history.back();
+      } catch {
+        /* ignore */
+      }
+    }
+  };
+
   const openChat = async (userId, userListOverride) => {
     setActiveUserId(userId);
     localStorage.setItem("chat_active", userId);
     setUnread((u) => ({ ...u, [userId]: 0 }));
     setIsTyping(false);
-    if (window.innerWidth <= 760) setChatOpen(true);
+    if (window.innerWidth <= 760) {
+      setChatOpen(true);
+      if (!historyPushedRef.current) {
+        try {
+          window.history.pushState({ chatOpen: true }, "");
+          historyPushedRef.current = true;
+        } catch {
+          /* ignore */
+        }
+      }
+    }
     try {
       const res = await apiFetch(`/api/chats/${userId}/messages`);
       const msgs = res.ok ? await res.json() : [];
@@ -659,12 +836,36 @@ export default function App() {
   };
 
   // ---------- Render ----------
+  if (token && !me) {
+    return (
+      <section className={"auth-wrap" + (theme === "dark" ? " dark" : "")}>
+        <div className="splash">
+          <div className="logo-badge">💬</div>
+          <div className="loader" aria-label="Loading"></div>
+          <p className="muted">Loading your chats…</p>
+        </div>
+      </section>
+    );
+  }
   if (!token || !me) {
     return (
-      <section className="auth-wrap">
+      <section className={"auth-wrap" + (theme === "dark" ? " dark" : "")}>
         <div className="auth-card">
+          <button
+            type="button"
+            className="icon-btn theme-corner"
+            title={theme === "dark" ? "Light mode" : "Dark mode"}
+            onClick={toggleTheme}
+          >
+            {theme === "dark" ? <IconSun /> : <IconMoon />}
+          </button>
           <div className="logo-badge">💬</div>
-          <h1>ChatApp</h1>
+          <h1>{mode === "login" ? "Welcome back" : "Create account"}</h1>
+          <p className="muted auth-sub">
+            {mode === "login"
+              ? "Login with your email and password to continue."
+              : "Register free — it only takes a few seconds."}
+          </p>
           <div className="tabs">
             <button
               type="button"
@@ -714,18 +915,69 @@ export default function App() {
             </div>
             <div className="field">
               <label>Password</label>
-              <input
-                type="password"
-                placeholder="••••••••"
-                autoComplete={
-                  mode === "login" ? "current-password" : "new-password"
-                }
-                value={authPassword}
-                onChange={(e) => setAuthPassword(e.target.value)}
-                required
-              />
+              <div className="pw-wrap">
+                <input
+                  type={showPassword ? "text" : "password"}
+                  placeholder="••••••••"
+                  autoComplete={
+                    mode === "login" ? "current-password" : "new-password"
+                  }
+                  value={authPassword}
+                  onChange={(e) => setAuthPassword(e.target.value)}
+                  required
+                />
+                <button
+                  type="button"
+                  className="pw-toggle"
+                  title={showPassword ? "Hide password" : "Show password"}
+                  onClick={() => setShowPassword((v) => !v)}
+                >
+                  {showPassword ? <IconEyeOff /> : <IconEye />}
+                </button>
+              </div>
+              {mode === "register" && (
+                <small className="muted pw-hint">
+                  At least 6 characters. Use this same password every time you
+                  login.
+                </small>
+              )}
             </div>
+            {mode === "register" && (
+              <div className="field">
+                <label>Confirm password</label>
+                <div className="pw-wrap">
+                  <input
+                    type={showConfirm ? "text" : "password"}
+                    placeholder="Type the same password again"
+                    autoComplete="new-password"
+                    value={authConfirm}
+                    onChange={(e) => setAuthConfirm(e.target.value)}
+                    required
+                  />
+                  <button
+                    type="button"
+                    className="pw-toggle"
+                    title={showConfirm ? "Hide password" : "Show password"}
+                    onClick={() => setShowConfirm((v) => !v)}
+                  >
+                    {showConfirm ? <IconEyeOff /> : <IconEye />}
+                  </button>
+                </div>
+              </div>
+            )}
             {authError && <p className="error">{authError}</p>}
+            {mode === "login" && authError.includes("No account") && (
+              <button
+                type="button"
+                className="link-btn"
+                onClick={() => {
+                  setMode("register");
+                  setAuthError("");
+                }}
+              >
+                New here? Create an account instead →
+              </button>
+            )}
             <button className="primary-btn" type="submit" disabled={authBusy}>
               {authBusy
                 ? "Please wait…"
@@ -743,7 +995,13 @@ export default function App() {
 
   return (
     <>
-      <section className={"app" + (chatOpen ? " chat-open" : "")}>
+      <section
+        className={
+          "app" +
+          (chatOpen ? " chat-open" : "") +
+          (theme === "dark" ? " dark" : "")
+        }
+      >
         {/* Sidebar */}
         <aside className="sidebar">
           <div className="side-top">
@@ -765,6 +1023,14 @@ export default function App() {
                 onClick={() => setInstallModal(true)}
               >
                 <IconDownload />
+              </button>
+              <button
+                className="icon-btn"
+                title={theme === "dark" ? "Light mode" : "Dark mode"}
+                type="button"
+                onClick={toggleTheme}
+              >
+                {theme === "dark" ? <IconSun /> : <IconMoon />}
               </button>
               <button
                 className="icon-btn"
@@ -868,10 +1134,15 @@ export default function App() {
                     ></span>
                     <div style={{ minWidth: 0 }}>
                       <div className="name">{u.name}</div>
-                      <div className="preview">
-                        {lastPreview[u.id] ||
-                          (onlineSet.has(u.id) ? "🟢 online" : "click to chat")}
-                      </div>
+                      <div
+                        className="preview"
+                        dangerouslySetInnerHTML={renderRichText(
+                          lastPreview[u.id] ||
+                            (onlineSet.has(u.id)
+                              ? "🟢 online"
+                              : "click to chat"),
+                        )}
+                      />
                     </div>
                     {!!unread[u.id] && (
                       <span className="unread">{unread[u.id]}</span>
@@ -901,14 +1172,33 @@ export default function App() {
             <div className="empty-state">
               <div className="empty-icon">💬</div>
               <h2>Welcome to ChatApp</h2>
-              <p>
-                Select a chat on the left — or search and add a new person
-                above.
-              </p>
+              <div className="empty-steps">
+                <p>
+                  <b>1.</b> Search a person by name or email (top left)
+                </p>
+                <p>
+                  <b>2.</b> Tap <b>+ Add</b> to add them to your chats
+                </p>
+                <p>
+                  <b>3.</b> Tap their name and start messaging!
+                </p>
+              </div>
               <div className="empty-tips">
-                <span>📎 Send multiple photos &amp; videos</span>
-                <span>😊 React to messages</span>
-                <span>🗑 Delete your messages</span>
+                <span
+                  dangerouslySetInnerHTML={renderRichText(
+                    "📎 Send multiple photos & videos",
+                  )}
+                />
+                <span
+                  dangerouslySetInnerHTML={renderRichText(
+                    "😊 React to messages",
+                  )}
+                />
+                <span
+                  dangerouslySetInnerHTML={renderRichText(
+                    "🗑 Delete your messages",
+                  )}
+                />
               </div>
             </div>
           )}
@@ -918,7 +1208,7 @@ export default function App() {
                 <button
                   className="icon-btn back-btn"
                   type="button"
-                  onClick={() => setChatOpen(false)}
+                  onClick={goBackToList}
                 >
                   ←
                 </button>
@@ -991,7 +1281,12 @@ export default function App() {
                               />
                             )}
                             {msg.text && (
-                              <div className="caption">{msg.text}</div>
+                              <div
+                                className="caption"
+                                dangerouslySetInnerHTML={renderRichText(
+                                  msg.text,
+                                )}
+                              />
                             )}
                             <span className="time">
                               {fmtTime(msg.createdAt)} {mine ? "✓✓" : ""}
@@ -1021,7 +1316,12 @@ export default function App() {
                                     }
                                     onClick={() => reactToMessage(msg, emoji)}
                                   >
-                                    {emoji} {g.count}
+                                    <span
+                                      dangerouslySetInnerHTML={renderRichText(
+                                        emoji,
+                                      )}
+                                    />{" "}
+                                    {g.count}
                                   </button>
                                 ),
                               )}
@@ -1057,7 +1357,9 @@ export default function App() {
                                   type="button"
                                   onClick={() => reactToMessage(msg, em)}
                                 >
-                                  {em}
+                                  <span
+                                    dangerouslySetInnerHTML={renderRichText(em)}
+                                  />
                                 </button>
                               ))}
                             </div>
@@ -1095,7 +1397,7 @@ export default function App() {
                 style={{ position: "relative" }}
               >
                 <label className="attach-btn" title="Send photo or video">
-                  📎
+                  <IconPaperclip />
                   <input
                     type="file"
                     accept="image/*,video/*"
@@ -1119,10 +1421,10 @@ export default function App() {
                   title="Emoji"
                   onClick={() => setEmojiOpen((o) => !o)}
                 >
-                  😊
+                  <IconSmile />
                 </button>
                 <button className="send-btn" type="submit" title="Send">
-                  ➤
+                  <IconSend />
                 </button>
                 {emojiOpen && (
                   <div className="emoji-picker">
@@ -1135,7 +1437,7 @@ export default function App() {
                           inputRef.current && inputRef.current.focus();
                         }}
                       >
-                        {em}
+                        <span dangerouslySetInnerHTML={renderRichText(em)} />
                       </button>
                     ))}
                   </div>

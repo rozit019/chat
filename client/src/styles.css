@@ -904,3 +904,304 @@ input {
     max-width: 84%;
   }
 }
+
+/* ---- Backgrounds, dark mode, auth polish (v5) ---- */
+.auth-wrap {
+  background-image:
+    radial-gradient(
+      circle at 15% 18%,
+      rgba(255, 255, 255, 0.22),
+      transparent 28%
+    ),
+    radial-gradient(
+      circle at 85% 82%,
+      rgba(255, 255, 255, 0.18),
+      transparent 32%
+    ),
+    linear-gradient(135deg, #4c1d95, #7c3aed 55%, #2563eb);
+}
+.chat-pane {
+  background-color: #efeae2;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140' viewBox='0 0 140 140'%3E%3Cg fill='none' stroke='%23000000' stroke-opacity='0.055'%3E%3Ccircle cx='24' cy='30' r='10'/%3E%3Cpath d='M88 22h24M100 10v24'/%3E%3Crect x='96' y='84' width='24' height='16' rx='8'/%3E%3Cpath d='M20 108c9-9 20-9 29 0'/%3E%3Cpath d='M40 64l10 10M50 64 40 74'/%3E%3C/g%3E%3Ccircle cx='64' cy='48' r='3' fill='%23000000' fill-opacity='0.05'/%3E%3Ccircle cx='118' cy='52' r='3' fill='%23000000' fill-opacity='0.05'/%3E%3C/svg%3E");
+}
+.auth-card {
+  position: relative;
+}
+.theme-corner {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+}
+.auth-sub {
+  margin: 2px 0 6px;
+  font-size: 14px;
+}
+.pw-wrap {
+  position: relative;
+}
+.pw-wrap input {
+  width: 100%;
+  padding-right: 48px;
+}
+.pw-toggle {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: #6b7280;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.pw-toggle:hover {
+  background: #f3f4f6;
+}
+.pw-hint {
+  display: block;
+  margin-top: 5px;
+  font-size: 12px;
+}
+.link-btn {
+  border: 0;
+  background: transparent;
+  color: var(--primary);
+  font-weight: 800;
+  font-size: 14px;
+  padding: 4px 2px 8px;
+}
+.splash {
+  text-align: center;
+  color: #fff;
+}
+.splash .muted {
+  color: #ede9fe !important;
+}
+.loader {
+  width: 44px;
+  height: 44px;
+  margin: 16px auto;
+  border-radius: 50%;
+  border: 4px solid rgba(255, 255, 255, 0.35);
+  border-top-color: #fff;
+  animation: spin 0.9s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.emoji-picker button,
+.react-picker button {
+  font-family:
+    "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
+}
+.attach-btn {
+  color: #374151;
+}
+.composer .icon-btn {
+  color: #374151;
+  background: #fff;
+}
+.send-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.send-btn svg {
+  display: block;
+}
+.empty-steps {
+  text-align: left;
+  background: rgba(255, 255, 255, 0.7);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 12px 18px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05);
+  margin-bottom: 4px;
+}
+.empty-steps p {
+  margin: 5px 0;
+}
+
+/* Dark mode */
+.app.dark {
+  background: #0b141a;
+}
+.app.dark .sidebar {
+  background: #111b21;
+  border-color: #222d34;
+}
+.app.dark .side-bottom {
+  background: #111b21;
+  border-color: #222d34;
+}
+.app.dark .user-item {
+  border-color: #222d34;
+}
+.app.dark .user-item:hover {
+  background: #202c33;
+}
+.app.dark .user-item.active {
+  background: #2a3942;
+  box-shadow: inset 4px 0 0 var(--primary2);
+}
+.app.dark .chat-pane {
+  background-color: #0b141a;
+}
+.app.dark .chat-header {
+  background: #1f2c34;
+  border-color: #222d34;
+}
+.app.dark .chat-header strong,
+.app.dark .user-item .name {
+  color: #e9edef;
+}
+.app.dark .muted {
+  color: #8696a0 !important;
+}
+.app.dark .side-top .muted {
+  color: #ddd6fe !important;
+}
+.app.dark .side-top .me-info strong {
+  color: #fff;
+}
+.app.dark .bubble {
+  background: #1f2c34;
+  color: #e9edef;
+}
+.app.dark .msg-row.mine .bubble {
+  background: #005c4b;
+}
+.app.dark .bubble .time {
+  color: #9db3ad;
+}
+.app.dark .composer {
+  background: #1f2c34;
+  border-top-color: #222d34;
+}
+.app.dark .composer input[type="text"] {
+  background: #2a3942;
+  color: #fff;
+}
+.app.dark .attach-btn,
+.app.dark .composer .icon-btn {
+  background: #2a3942;
+  color: #e9edef;
+}
+.app.dark .msg-menu,
+.app.dark .react-picker,
+.app.dark .emoji-picker {
+  background: #1f2c34;
+  border-color: #2a3942;
+}
+.app.dark .msg-menu button {
+  color: #e9edef;
+}
+.app.dark .msg-menu button:hover {
+  background: #2a3942;
+}
+.app.dark .reaction-chip {
+  background: #1f2c34;
+  color: #e9edef;
+  border-color: #2a3942;
+}
+.app.dark .reaction-chip.mine {
+  background: #2a3942;
+}
+.app.dark .date-sep {
+  background: #1f2c34;
+  color: #aebac1;
+}
+.app.dark .empty-state {
+  color: #8696a0;
+}
+.app.dark .empty-steps {
+  background: #1f2c34;
+  border-color: #2a3942;
+  color: #e9edef;
+}
+.app.dark .empty-tips span {
+  background: #1f2c34;
+  border-color: #2a3942;
+  color: #e9edef;
+}
+.app.dark .empty-icon {
+  background: linear-gradient(135deg, #2a3942, #1f2c34);
+}
+.app.dark .typing-bar {
+  color: #8696a0;
+}
+.app.dark .list-label {
+  color: #8696a0;
+}
+.app.dark .modal-card {
+  background: #1f2c34;
+  color: #e9edef;
+  border-color: #2a3942;
+}
+.app.dark .install-btn {
+  background: #e9edef;
+  color: #111827;
+}
+.auth-wrap.dark .auth-card {
+  background: #111b21;
+  color: #e9edef;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
+}
+.auth-wrap.dark .muted {
+  color: #8696a0 !important;
+}
+.auth-wrap.dark .tabs {
+  background: #202c33;
+}
+.auth-wrap.dark .tab {
+  color: #c4b5fd;
+}
+.auth-wrap.dark .tab.active {
+  background: #2a3942;
+  color: #fff;
+}
+.auth-wrap.dark .field input {
+  background: #202c33;
+  border-color: #2a3942;
+  color: #fff;
+}
+.auth-wrap.dark .pw-toggle {
+  color: #cbd5e1;
+}
+.auth-wrap.dark .pw-toggle:hover {
+  background: #2a3942;
+}
+.auth-wrap.dark .theme-corner {
+  background: #202c33;
+  color: #e9edef;
+}
+.auth-wrap.dark .link-btn {
+  color: #c4b5fd;
+}
+
+/* Emoji images (Twemoji — consistent iPhone-style everywhere) */
+.emoji-img {
+  width: 1.18em;
+  height: 1.18em;
+  vertical-align: -0.22em;
+  margin: 0 0.04em;
+  display: inline-block;
+}
+.emoji-picker button .emoji-img,
+.react-picker button .emoji-img {
+  width: 24px;
+  height: 24px;
+  vertical-align: middle;
+  margin: 0;
+}
+.reaction-chip .emoji-img {
+  width: 16px;
+  height: 16px;
+  vertical-align: -0.18em;
+}
