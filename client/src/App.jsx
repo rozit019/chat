@@ -1,0 +1,1232 @@
+import { useEffect, useRef, useState, useCallback, Fragment } from "react";
+import { io } from "socket.io-client";
+
+// Same-origin by default (Express serves the built React app).
+// If you host frontend and backend separately (Vercel + Render), set VITE_API_URL=https://your-backend-url
+const API = import.meta.env.VITE_API_URL || "";
+const EMOJIS = [
+  "😀",
+  "😂",
+  "😍",
+  "😊",
+  "👍",
+  "🙏",
+  "🎉",
+  "❤️",
+  "🔥",
+  "👏",
+  "😎",
+  "🤔",
+  "😴",
+  "🥳",
+  "💯",
+  "✅",
+  "👋",
+  "🙂",
+  "😢",
+  "😡",
+  "🍕",
+  "☕",
+  "🚀",
+  "⭐",
+];
+
+const initials = (name = "?") =>
+  name
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((s) => s[0].toUpperCase())
+    .join("") || "?";
+const fmtTime = (ts) =>
+  new Date(ts).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+const mediaSrc = (url) =>
+  !url ? "" : url.startsWith("http") ? url : API + url;
+const AVATAR_COLORS = [
+  "linear-gradient(135deg,#7c3aed,#2563eb)",
+  "linear-gradient(135deg,#059669,#0ea5e9)",
+  "linear-gradient(135deg,#db2777,#f59e0b)",
+  "linear-gradient(135deg,#ea580c,#dc2626)",
+  "linear-gradient(135deg,#0891b2,#7c3aed)",
+  "linear-gradient(135deg,#65a30d,#059669)",
+];
+const avatarColor = (key = "") => {
+  let h = 0;
+  for (const ch of String(key)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return AVATAR_COLORS[h % AVATAR_COLORS.length];
+};
+const REACTION_EMOJIS = ["❤️", "👍", "😂", "😮", "😢", "🙏"];
+const fmtDate = (ts) => {
+  const d = new Date(ts);
+  const same = (a, b) => a.toDateString() === b.toDateString();
+  if (same(d, new Date())) return "Today";
+  if (same(d, new Date(Date.now() - 864e5))) return "Yesterday";
+  return d.toLocaleDateString([], {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+};
+
+// Proper icons (instead of emoji/symbol glyphs that render inconsistently)
+const IconDownload = () => (
+  <svg
+    viewBox="0 0 24 24"
+    width="19"
+    height="19"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2.2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <path d="M12 3v12" />
+    <path d="m7 11 5 5 5-5" />
+    <path d="M4 21h16" />
+  </svg>
+);
+const IconLogout = () => (
+  <svg
+    viewBox="0 0 24 24"
+    width="19"
+    height="19"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2.2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+    <path d="m16 17 5-5-5-5" />
+    <path d="M21 12H9" />
+  </svg>
+);
+
+export default function App() {
+  // auth
+  const [token, setToken] = useState(
+    () => localStorage.getItem("chat_token") || "",
+  );
+  const [me, setMe] = useState(null);
+  const [mode, setMode] = useState("login"); // login | register
+  const [authName, setAuthName] = useState("");
+  const [authEmail, setAuthEmail] = useState("");
+  const [authPassword, setAuthPassword] = useState("");
+  const [authError, setAuthError] = useState("");
+  const [authBusy, setAuthBusy] = useState(false);
+
+  // chat
+  const [users, setUsers] = useState([]);
+  const [online, setOnline] = useState([]);
+  const [activeUserId, setActiveUserId] = useState(
+    () => localStorage.getItem("chat_active") || "",
+  );
+  const [messages, setMessages] = useState([]);
+  const [unread, setUnread] = useState({});
+  const [lastPreview, setLastPreview] = useState({});
+  const [search, setSearch] = useState("");
+  const [draft, setDraft] = useState("");
+  const [isTyping, setIsTyping] = useState(false);
+  const [emojiOpen, setEmojiOpen] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false); // mobile view toggle
+  const [searchResults, setSearchResults] = useState([]); // people found by search (not necessarily added)
+  const [menuMsgId, setMenuMsgId] = useState(null); // open action menu for this message
+  const [reactMsgId, setReactMsgId] = useState(null); // open reaction picker for this message
+  const [upload, setUpload] = useState(null); // {pct, text}
+
+  // ui
+  const [toastMsg, setToastMsg] = useState("");
+  const [lightbox, setLightbox] = useState(null); // {url, type}
+  const [installModal, setInstallModal] = useState(false);
+  const [deferredInstall, setDeferredInstall] = useState(null);
+
+  const socketRef = useRef(null);
+  const activeRef = useRef(activeUserId);
+  const meRef = useRef(null);
+  const usersRef = useRef([]);
+  const typingTimer = useRef(null);
+  const toastTimer = useRef(null);
+  const messagesBoxRef = useRef(null);
+  const inputRef = useRef(null);
+  const fileRef = useRef(null);
+
+  useEffect(() => {
+    activeRef.current = activeUserId;
+  }, [activeUserId]);
+  useEffect(() => {
+    meRef.current = me;
+  }, [me]);
+  useEffect(() => {
+    usersRef.current = users;
+  }, [users]);
+
+  const toast = useCallback((msg, ms = 2800) => {
+    setToastMsg(msg);
+    clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToastMsg(""), ms);
+  }, []);
+
+  const apiFetch = useCallback(
+    async (path, options = {}) => {
+      const res = await fetch(API + path, {
+        ...options,
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: "Bearer " + token } : {}),
+          ...(options.headers || {}),
+        },
+      });
+      return res;
+    },
+    [token],
+  );
+
+  // ---------- PWA install prompt ----------
+  useEffect(() => {
+    const handler = (e) => {
+      e.preventDefault();
+      setDeferredInstall(e);
+    };
+    window.addEventListener("beforeinstallprompt", handler);
+    return () => window.removeEventListener("beforeinstallprompt", handler);
+  }, []);
+
+  const installNow = async () => {
+    if (!deferredInstall) return;
+    deferredInstall.prompt();
+    await deferredInstall.userChoice;
+    setDeferredInstall(null);
+    setInstallModal(false);
+    toast("📱 App installing… check your home screen");
+  };
+
+  // ---------- Auth ----------
+  const doLogin = async (email, password) => {
+    setAuthBusy(true);
+    setAuthError("");
+    try {
+      const res = await fetch(API + "/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, password }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Login failed");
+      localStorage.setItem("chat_token", data.token);
+      setToken(data.token);
+      setMe(data.user);
+      toast("Welcome back! 👋");
+    } catch (e) {
+      setAuthError(e.message);
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const onAuthSubmit = async (e) => {
+    e.preventDefault();
+    if (mode === "login") {
+      doLogin(authEmail.trim(), authPassword);
+      return;
+    }
+    setAuthBusy(true);
+    setAuthError("");
+    try {
+      const res = await fetch(API + "/api/auth/register", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: authName.trim(),
+          email: authEmail.trim(),
+          password: authPassword,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Registration failed");
+      localStorage.setItem("chat_token", data.token);
+      setToken(data.token);
+      setMe(data.user);
+      toast("Account created! 🎉");
+    } catch (err) {
+      setAuthError(err.message);
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const logout = () => {
+    localStorage.removeItem("chat_token");
+    localStorage.removeItem("chat_active");
+    if (socketRef.current) socketRef.current.disconnect();
+    window.location.reload();
+  };
+
+  // ---------- Load app data + socket when logged in ----------
+  useEffect(() => {
+    if (!token) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const [meRes, usersRes] = await Promise.all([
+          apiFetch("/api/me"),
+          apiFetch("/api/users"),
+        ]);
+        if (!meRes.ok) {
+          logout();
+          return;
+        }
+        const myUser = await meRes.json();
+        const userList = usersRes.ok ? await usersRes.json() : []; // my added contacts only
+        if (cancelled) return;
+        setMe(myUser);
+        setUsers(userList);
+        // Load last-message preview for every contact (shows after refresh/restart too)
+        if (userList.length) {
+          const previews = {};
+          await Promise.all(
+            userList.map(async (u) => {
+              try {
+                const rr = await apiFetch(`/api/chats/${u.id}/messages`);
+                const ms = rr.ok ? await rr.json() : [];
+                const last = ms[ms.length - 1];
+                if (last)
+                  previews[u.id] =
+                    last.type === "image"
+                      ? "📸 Photo"
+                      : last.type === "video"
+                        ? "🎥 Video"
+                        : last.text;
+              } catch {
+                /* ignore */
+              }
+            }),
+          );
+          if (!cancelled && Object.keys(previews).length)
+            setLastPreview((pp) => ({ ...previews, ...pp }));
+        }
+        // restore last opened chat (desktop)
+        const savedActive = localStorage.getItem("chat_active") || "";
+        if (savedActive && userList.some((u) => u.id === savedActive)) {
+          openChat(savedActive, userList);
+        }
+      } catch {
+        /* offline */
+      }
+    })();
+
+    // Re-sync contacts + previews + active chat. Used on (re)connect, when a
+    // new contact is added, when an unknown sender messages, and when the app
+    // comes back to the foreground — so nothing needs a manual refresh.
+    const syncContacts = async () => {
+      try {
+        const ur = await apiFetch("/api/users");
+        if (!ur.ok || cancelled) return;
+        const list = await ur.json();
+        if (cancelled) return;
+        setUsers(list);
+        const previews = {};
+        await Promise.all(
+          list.map(async (u) => {
+            try {
+              const rr = await apiFetch(`/api/chats/${u.id}/messages`);
+              const ms = rr.ok ? await rr.json() : [];
+              const last = ms[ms.length - 1];
+              if (last)
+                previews[u.id] =
+                  last.type === "image"
+                    ? "📸 Photo"
+                    : last.type === "video"
+                      ? "🎥 Video"
+                      : last.text;
+              if (u.id === activeRef.current && ms.length) setMessages(ms);
+            } catch {
+              /* ignore */
+            }
+          }),
+        );
+        if (!cancelled && Object.keys(previews).length)
+          setLastPreview((pp) => ({ ...pp, ...previews }));
+      } catch {
+        /* offline — will sync again on reconnect/foreground */
+      }
+    };
+
+    // Socket.io connection (auto-reconnects forever if the network/server drops)
+    const socket = io(API || undefined, {
+      auth: { token },
+      reconnection: true,
+      reconnectionAttempts: Infinity,
+      reconnectionDelay: 1000,
+      reconnectionDelayMax: 5000,
+      timeout: 20000,
+    });
+    socketRef.current = socket;
+    socket.on("connect", () => {
+      socket.emit("join", token);
+      syncContacts();
+    });
+    socket.on("contacts_updated", () => {
+      syncContacts();
+    });
+    socket.on("online_users", (ids) => setOnline(ids));
+    socket.on("receive_message", (msg) => {
+      const my = meRef.current;
+      if (!my) return;
+      const otherId = msg.from === my.id ? msg.to : msg.from;
+      setLastPreview((p) => ({
+        ...p,
+        [otherId]:
+          msg.type === "image"
+            ? "📸 Photo"
+            : msg.type === "video"
+              ? "🎥 Video"
+              : msg.text,
+      }));
+      // Sender not in my loaded list yet (new contact) -> refresh list LIVE
+      if (msg.from !== my.id && !usersRef.current.some((x) => x.id === otherId))
+        syncContacts();
+      if (msg.from === activeRef.current || msg.from === my.id) {
+        setMessages((prev) =>
+          prev.some((m) => m.id === msg.id) ? prev : [...prev, msg],
+        );
+      } else if (msg.from !== my.id) {
+        setUnread((u) => ({ ...u, [msg.from]: (u[msg.from] || 0) + 1 }));
+        const sender = usersRef.current.find((x) => x.id === msg.from);
+        toast("💬 New message from " + (sender ? sender.name : "someone"));
+      }
+    });
+    socket.on("typing", ({ from, typing }) => {
+      if (from === activeRef.current) setIsTyping(typing);
+    });
+    socket.on("message_deleted", ({ id }) => {
+      setMessages((prev) => prev.filter((m) => m.id !== id));
+    });
+    socket.on("message_reaction", (updated) => {
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === updated.id
+            ? { ...m, reactions: updated.reactions || [] }
+            : m,
+        ),
+      );
+    });
+    // Phone/PWA: when app returns to foreground or network comes back, reconnect + catch up
+    const onForeground = () => {
+      if (document.visibilityState === "hidden") return;
+      if (!socket.connected) socket.connect();
+      else syncContacts();
+    };
+    document.addEventListener("visibilitychange", onForeground);
+    window.addEventListener("focus", onForeground);
+    window.addEventListener("online", onForeground);
+    return () => {
+      cancelled = true;
+      document.removeEventListener("visibilitychange", onForeground);
+      window.removeEventListener("focus", onForeground);
+      window.removeEventListener("online", onForeground);
+      socket.disconnect();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [token]);
+
+  // auto-scroll to newest message
+  useEffect(() => {
+    const box = messagesBoxRef.current;
+    if (box) box.scrollTop = box.scrollHeight;
+  }, [messages, activeUserId]);
+
+  // Search people (by name/email). Results show even if not added yet —
+  // you tap "+ Add" first, then they appear in the chat list.
+  useEffect(() => {
+    const q = search.trim();
+    if (!q) {
+      setSearchResults([]);
+      return;
+    }
+    let cancelled = false;
+    const t = setTimeout(async () => {
+      try {
+        const res = await apiFetch(
+          "/api/users/search?q=" + encodeURIComponent(q),
+        );
+        const data = res.ok ? await res.json() : [];
+        if (!cancelled) setSearchResults(data);
+      } catch {
+        if (!cancelled) setSearchResults([]);
+      }
+    }, 250);
+    return () => {
+      cancelled = true;
+      clearTimeout(t);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [search, token]);
+
+  const addContact = async (person) => {
+    try {
+      const res = await apiFetch(`/api/users/${person.id}/add`, {
+        method: "POST",
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Could not add");
+      setUsers((prev) =>
+        prev.some((u) => u.id === person.id)
+          ? prev
+          : [...prev, data.user].sort((a, b) => a.name.localeCompare(b.name)),
+      );
+      setSearchResults((prev) =>
+        prev.map((u) => (u.id === person.id ? { ...u, isContact: true } : u)),
+      );
+      toast(`✅ ${person.name} added — now you can message them`);
+    } catch (e) {
+      toast("❌ " + e.message);
+    }
+  };
+
+  // ---------- Chat actions ----------
+  const openChat = async (userId, userListOverride) => {
+    setActiveUserId(userId);
+    localStorage.setItem("chat_active", userId);
+    setUnread((u) => ({ ...u, [userId]: 0 }));
+    setIsTyping(false);
+    if (window.innerWidth <= 760) setChatOpen(true);
+    try {
+      const res = await apiFetch(`/api/chats/${userId}/messages`);
+      const msgs = res.ok ? await res.json() : [];
+      setMessages(msgs);
+      if (msgs.length) {
+        const last = msgs[msgs.length - 1];
+        setLastPreview((p) => ({
+          ...p,
+          [userId]:
+            last.type === "image"
+              ? "📸 Photo"
+              : last.type === "video"
+                ? "🎥 Video"
+                : last.text,
+        }));
+      }
+    } catch {
+      setMessages([]);
+    }
+    setTimeout(
+      () => inputRef.current && inputRef.current.focus({ preventScroll: true }),
+      60,
+    );
+  };
+
+  const activeUser = users.find((u) => u.id === activeUserId) || null;
+  const onlineSet = new Set(online);
+
+  const onDraftChange = (value) => {
+    setDraft(value);
+    const socket = socketRef.current;
+    if (!socket || !activeUserId) return;
+    socket.emit("typing", { to: activeUserId, typing: true });
+    clearTimeout(typingTimer.current);
+    typingTimer.current = setTimeout(
+      () => socket.emit("typing", { to: activeUserId, typing: false }),
+      1600,
+    );
+  };
+
+  const sendText = (e) => {
+    e.preventDefault();
+    const text = draft.trim();
+    const socket = socketRef.current;
+    if (!text || !activeUserId || !socket) return;
+    setDraft("");
+    socket.emit("typing", { to: activeUserId, typing: false });
+    socket.emit(
+      "send_message",
+      { to: activeUserId, type: "text", text },
+      (msg) => {
+        setMessages((prev) =>
+          prev.some((m) => m.id === msg.id) ? prev : [...prev, msg],
+        );
+      },
+    );
+  };
+
+  const deleteMessage = async (msg) => {
+    setMenuMsgId(null);
+    setReactMsgId(null);
+    setMessages((prev) => prev.filter((m) => m.id !== msg.id)); // optimistic
+    try {
+      const res = await apiFetch(`/api/messages/${msg.id}`, {
+        method: "DELETE",
+      });
+      if (!res.ok) throw new Error("Could not delete");
+      toast("🗑 Message deleted");
+    } catch (e) {
+      toast("❌ " + e.message);
+      openChat(activeUserId); // reload to restore
+    }
+  };
+
+  const reactToMessage = async (msg, emoji) => {
+    setReactMsgId(null);
+    setMenuMsgId(null);
+    try {
+      const res = await apiFetch(`/api/messages/${msg.id}/react`, {
+        method: "POST",
+        body: JSON.stringify({ emoji }),
+      });
+      const upd = await res.json();
+      if (!res.ok) throw new Error(upd.error || "Could not react");
+      setMessages((prev) =>
+        prev.map((m) => (m.id === upd.id ? { ...m, ...upd } : m)),
+      );
+    } catch (e) {
+      toast("❌ " + e.message);
+    }
+  };
+
+  const onFileChosen = async (e) => {
+    const files = Array.from(e.target.files || []);
+    e.target.value = "";
+    if (!files.length || !activeUserId || !socketRef.current) return;
+    let sent = 0;
+    for (let i = 0; i < files.length; i++) {
+      const file = files[i];
+      if (!file.type.startsWith("image/") && !file.type.startsWith("video/")) {
+        toast("Please select photos or videos only");
+        continue;
+      }
+      if (file.size > 100 * 1024 * 1024) {
+        toast("A file is too large (max 100 MB)");
+        continue;
+      }
+      setUpload({
+        pct: 0,
+        text:
+          files.length > 1
+            ? `Uploading ${i + 1} of ${files.length}…`
+            : "Uploading…",
+      });
+      try {
+        const form = new FormData();
+        form.append("file", file);
+        const data = await new Promise((resolve, reject) => {
+          const xhr = new XMLHttpRequest();
+          xhr.open("POST", API + "/api/upload");
+          xhr.setRequestHeader("Authorization", "Bearer " + token);
+          xhr.upload.onprogress = (ev) => {
+            if (ev.lengthComputable)
+              setUpload({
+                pct: Math.round((ev.loaded / ev.total) * 100),
+                text:
+                  files.length > 1
+                    ? `Uploading ${i + 1} of ${files.length}…`
+                    : "Uploading…",
+              });
+          };
+          xhr.onload = () => {
+            try {
+              const d = JSON.parse(xhr.responseText);
+              xhr.status >= 200 && xhr.status < 300
+                ? resolve(d)
+                : reject(new Error(d.error || "Upload failed"));
+            } catch {
+              reject(new Error("Upload failed"));
+            }
+          };
+          xhr.onerror = () =>
+            reject(new Error("Upload failed. Check your connection."));
+          xhr.send(form);
+        });
+        socketRef.current.emit("send_message", {
+          to: activeUserId,
+          type: data.type,
+          url: data.url,
+          text: "",
+        });
+        sent++;
+      } catch (err) {
+        toast("❌ " + err.message);
+      }
+    }
+    setUpload({ pct: 100, text: "Uploaded!" });
+    setTimeout(() => setUpload(null), 1200);
+    if (sent)
+      toast(
+        files.length > 1
+          ? `✅ Sent ${sent} file${sent > 1 ? "s" : ""}`
+          : "✅ Sent!",
+      );
+  };
+
+  // ---------- Render ----------
+  if (!token || !me) {
+    return (
+      <section className="auth-wrap">
+        <div className="auth-card">
+          <div className="logo-badge">💬</div>
+          <h1>ChatApp</h1>
+          <div className="tabs">
+            <button
+              type="button"
+              className={"tab" + (mode === "login" ? " active" : "")}
+              onClick={() => {
+                setMode("login");
+                setAuthError("");
+              }}
+            >
+              Login
+            </button>
+            <button
+              type="button"
+              className={"tab" + (mode === "register" ? " active" : "")}
+              onClick={() => {
+                setMode("register");
+                setAuthError("");
+              }}
+            >
+              Register
+            </button>
+          </div>
+          <form onSubmit={onAuthSubmit} autoComplete="on">
+            {mode === "register" && (
+              <div className="field">
+                <label>Your name</label>
+                <input
+                  type="text"
+                  placeholder="e.g. Sita Sharma"
+                  autoComplete="name"
+                  value={authName}
+                  onChange={(e) => setAuthName(e.target.value)}
+                  required
+                />
+              </div>
+            )}
+            <div className="field">
+              <label>Email / your ID</label>
+              <input
+                type="email"
+                placeholder="you@example.com"
+                autoComplete="email"
+                value={authEmail}
+                onChange={(e) => setAuthEmail(e.target.value)}
+                required
+              />
+            </div>
+            <div className="field">
+              <label>Password</label>
+              <input
+                type="password"
+                placeholder="••••••••"
+                autoComplete={
+                  mode === "login" ? "current-password" : "new-password"
+                }
+                value={authPassword}
+                onChange={(e) => setAuthPassword(e.target.value)}
+                required
+              />
+            </div>
+            {authError && <p className="error">{authError}</p>}
+            <button className="primary-btn" type="submit" disabled={authBusy}>
+              {authBusy
+                ? "Please wait…"
+                : mode === "login"
+                  ? "Login"
+                  : "Create Account"}
+            </button>
+          </form>
+        </div>
+      </section>
+    );
+  }
+
+  const searching = search.trim().length > 0;
+
+  return (
+    <>
+      <section className={"app" + (chatOpen ? " chat-open" : "")}>
+        {/* Sidebar */}
+        <aside className="sidebar">
+          <div className="side-top">
+            <div className="me-row">
+              <div
+                className="avatar"
+                style={{ background: avatarColor(me.id) }}
+              >
+                {me.avatarText || initials(me.name)}
+              </div>
+              <div className="me-info">
+                <strong>{me.name}</strong>
+                <small className="muted">{me.email}</small>
+              </div>
+              <button
+                className="icon-btn"
+                title="Download / Install app"
+                type="button"
+                onClick={() => setInstallModal(true)}
+              >
+                <IconDownload />
+              </button>
+              <button
+                className="icon-btn"
+                title="Logout"
+                type="button"
+                onClick={logout}
+              >
+                <IconLogout />
+              </button>
+            </div>
+            <input
+              className="search"
+              type="search"
+              placeholder="🔍 Search name or email to add…"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </div>
+          <div className="user-list">
+            {searching ? (
+              <>
+                <div className="list-label">
+                  Search results — tap + Add to chat
+                </div>
+                {searchResults.length === 0 && (
+                  <p className="muted empty-note">
+                    No one found for “{search.trim()}”.
+                    <br />
+                    Try their full name or email.
+                  </p>
+                )}
+                {searchResults.map((u) => (
+                  <div key={u.id} className="user-item">
+                    <div
+                      className="avatar"
+                      style={{ background: avatarColor(u.id) }}
+                    >
+                      {u.avatarText || initials(u.name)}
+                    </div>
+                    <span
+                      className={"dot" + (onlineSet.has(u.id) ? " online" : "")}
+                    ></span>
+                    <div style={{ minWidth: 0, flex: 1 }}>
+                      <div className="name">{u.name}</div>
+                      <div className="preview">{u.email}</div>
+                    </div>
+                    {u.isContact ? (
+                      <button
+                        type="button"
+                        className="added-btn"
+                        onClick={() => {
+                          if (!users.some((c) => c.id === u.id))
+                            setUsers((prev) => [...prev, u]);
+                          openChat(u.id);
+                        }}
+                      >
+                        Message
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="add-btn"
+                        onClick={() => addContact(u)}
+                      >
+                        + Add
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </>
+            ) : (
+              <>
+                <div className="list-label">My Chats</div>
+                {users.length === 0 && (
+                  <p className="muted empty-note">
+                    No contacts yet.
+                    <br />
+                    🔍 Search a person's name or email above,
+                    <br />
+                    then tap <b>+ Add</b> — they will appear here
+                    <br />
+                    and you can message them.
+                  </p>
+                )}
+                {users.map((u) => (
+                  <div
+                    key={u.id}
+                    className={
+                      "user-item" + (u.id === activeUserId ? " active" : "")
+                    }
+                    onClick={() => openChat(u.id)}
+                  >
+                    <div
+                      className="avatar"
+                      style={{ background: avatarColor(u.id) }}
+                    >
+                      {u.avatarText || initials(u.name)}
+                    </div>
+                    <span
+                      className={"dot" + (onlineSet.has(u.id) ? " online" : "")}
+                    ></span>
+                    <div style={{ minWidth: 0 }}>
+                      <div className="name">{u.name}</div>
+                      <div className="preview">
+                        {lastPreview[u.id] ||
+                          (onlineSet.has(u.id) ? "🟢 online" : "click to chat")}
+                      </div>
+                    </div>
+                    {!!unread[u.id] && (
+                      <span className="unread">{unread[u.id]}</span>
+                    )}
+                  </div>
+                ))}
+              </>
+            )}
+          </div>
+          <div className="side-bottom">
+            <button
+              className="install-btn"
+              type="button"
+              onClick={() => setInstallModal(true)}
+            >
+              📱 Install App on Mobile
+            </button>
+            <small className="muted center">
+              Photos &amp; videos go to Cloudinary when configured.
+            </small>
+          </div>
+        </aside>
+
+        {/* Chat pane */}
+        <main className="chat-pane">
+          {!activeUser && (
+            <div className="empty-state">
+              <div className="empty-icon">💬</div>
+              <h2>Welcome to ChatApp</h2>
+              <p>
+                Select a chat on the left — or search and add a new person
+                above.
+              </p>
+              <div className="empty-tips">
+                <span>📎 Send multiple photos &amp; videos</span>
+                <span>😊 React to messages</span>
+                <span>🗑 Delete your messages</span>
+              </div>
+            </div>
+          )}
+          {activeUser && (
+            <div className="chat-box">
+              <header className="chat-header">
+                <button
+                  className="icon-btn back-btn"
+                  type="button"
+                  onClick={() => setChatOpen(false)}
+                >
+                  ←
+                </button>
+                <div
+                  className="avatar sm"
+                  style={{ background: avatarColor(activeUser.id) }}
+                >
+                  {activeUser.avatarText || initials(activeUser.name)}
+                </div>
+                <div className="me-info">
+                  <strong>{activeUser.name}</strong>
+                  <small className="muted">
+                    {isTyping
+                      ? "typing…"
+                      : onlineSet.has(activeUser.id)
+                        ? "🟢 online"
+                        : "offline"}
+                  </small>
+                </div>
+              </header>
+
+              <div id="messages" className="messages" ref={messagesBoxRef}>
+                {messages.map((msg, idx) => {
+                  const mine = msg.from === me.id;
+                  const showDate =
+                    idx === 0 ||
+                    new Date(msg.createdAt).toDateString() !==
+                      new Date(messages[idx - 1].createdAt).toDateString();
+                  const reactionGroups = {};
+                  (msg.reactions || []).forEach((r) => {
+                    if (!reactionGroups[r.emoji])
+                      reactionGroups[r.emoji] = { count: 0, mine: false };
+                    reactionGroups[r.emoji].count += 1;
+                    if (r.user === me.id) reactionGroups[r.emoji].mine = true;
+                  });
+                  const menuOpen = menuMsgId === msg.id;
+                  const pickerOpen = reactMsgId === msg.id;
+                  return (
+                    <Fragment key={msg.id}>
+                      {showDate && (
+                        <div className="date-sep">{fmtDate(msg.createdAt)}</div>
+                      )}
+                      <div className={"msg-row" + (mine ? " mine" : "")}>
+                        <div className="bubble-wrap">
+                          <div className="bubble">
+                            {msg.type === "image" && msg.url && (
+                              <img
+                                src={mediaSrc(msg.url)}
+                                alt="photo"
+                                loading="lazy"
+                                onClick={() =>
+                                  setLightbox({
+                                    url: mediaSrc(msg.url),
+                                    type: "image",
+                                  })
+                                }
+                              />
+                            )}
+                            {msg.type === "video" && msg.url && (
+                              <video
+                                src={mediaSrc(msg.url)}
+                                controls
+                                preload="metadata"
+                                onClick={() =>
+                                  setLightbox({
+                                    url: mediaSrc(msg.url),
+                                    type: "video",
+                                  })
+                                }
+                              />
+                            )}
+                            {msg.text && (
+                              <div className="caption">{msg.text}</div>
+                            )}
+                            <span className="time">
+                              {fmtTime(msg.createdAt)} {mine ? "✓✓" : ""}
+                            </span>
+                            <button
+                              type="button"
+                              className="msg-menu-btn"
+                              title="React or delete"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setMenuMsgId(menuOpen ? null : msg.id);
+                                setReactMsgId(null);
+                              }}
+                            >
+                              ⌄
+                            </button>
+                          </div>
+                          {Object.keys(reactionGroups).length > 0 && (
+                            <div className="reactions">
+                              {Object.entries(reactionGroups).map(
+                                ([emoji, g]) => (
+                                  <button
+                                    key={emoji}
+                                    type="button"
+                                    className={
+                                      "reaction-chip" + (g.mine ? " mine" : "")
+                                    }
+                                    onClick={() => reactToMessage(msg, emoji)}
+                                  >
+                                    {emoji} {g.count}
+                                  </button>
+                                ),
+                              )}
+                            </div>
+                          )}
+                          {menuOpen && (
+                            <div className="msg-menu">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setMenuMsgId(null);
+                                  setReactMsgId(msg.id);
+                                }}
+                              >
+                                😊 React
+                              </button>
+                              {mine && (
+                                <button
+                                  type="button"
+                                  className="danger"
+                                  onClick={() => deleteMessage(msg)}
+                                >
+                                  🗑 Delete
+                                </button>
+                              )}
+                            </div>
+                          )}
+                          {pickerOpen && (
+                            <div className="react-picker">
+                              {REACTION_EMOJIS.map((em) => (
+                                <button
+                                  key={em}
+                                  type="button"
+                                  onClick={() => reactToMessage(msg, em)}
+                                >
+                                  {em}
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </Fragment>
+                  );
+                })}
+              </div>
+              <div className={"typing-bar" + (isTyping ? "" : " hidden")}>
+                typing
+                <span className="dots">
+                  <i>.</i>
+                  <i>.</i>
+                  <i>.</i>
+                </span>
+              </div>
+
+              {upload && (
+                <div className="upload-progress">
+                  <div className="progress-track">
+                    <div
+                      className="progress-bar"
+                      style={{ width: upload.pct + "%" }}
+                    ></div>
+                  </div>
+                  <small>{upload.text}</small>
+                </div>
+              )}
+
+              <form
+                className="composer"
+                onSubmit={sendText}
+                style={{ position: "relative" }}
+              >
+                <label className="attach-btn" title="Send photo or video">
+                  📎
+                  <input
+                    type="file"
+                    accept="image/*,video/*"
+                    multiple
+                    hidden
+                    ref={fileRef}
+                    onChange={onFileChosen}
+                  />
+                </label>
+                <input
+                  type="text"
+                  placeholder="Type a message…"
+                  autoComplete="off"
+                  ref={inputRef}
+                  value={draft}
+                  onChange={(e) => onDraftChange(e.target.value)}
+                />
+                <button
+                  className="icon-btn"
+                  type="button"
+                  title="Emoji"
+                  onClick={() => setEmojiOpen((o) => !o)}
+                >
+                  😊
+                </button>
+                <button className="send-btn" type="submit" title="Send">
+                  ➤
+                </button>
+                {emojiOpen && (
+                  <div className="emoji-picker">
+                    {EMOJIS.map((em) => (
+                      <button
+                        key={em}
+                        type="button"
+                        onClick={() => {
+                          setDraft((d) => d + em);
+                          inputRef.current && inputRef.current.focus();
+                        }}
+                      >
+                        {em}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </form>
+            </div>
+          )}
+        </main>
+      </section>
+
+      {/* Lightbox */}
+      {lightbox && (
+        <div
+          className="lightbox"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setLightbox(null);
+          }}
+        >
+          <button
+            className="lightbox-close"
+            type="button"
+            onClick={() => setLightbox(null)}
+          >
+            ✕
+          </button>
+          <div>
+            {lightbox.type === "video" ? (
+              <video src={lightbox.url} controls autoPlay></video>
+            ) : (
+              <img src={lightbox.url} alt="photo" />
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Install modal */}
+      {installModal && (
+        <div
+          className="modal"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setInstallModal(false);
+          }}
+        >
+          <div className="modal-card">
+            <button
+              className="icon-btn modal-x"
+              type="button"
+              onClick={() => setInstallModal(false)}
+            >
+              ✕
+            </button>
+            <h3>📱 Install ChatApp on your mobile</h3>
+            <h4>Android (Chrome)</h4>
+            <ol>
+              <li>Open this app in Chrome</li>
+              <li>
+                Tap <b>⋮ Menu → Install app / Add to Home screen</b>
+              </li>
+              <li>
+                Tap <b>Install</b> — it will appear like a normal app
+              </li>
+            </ol>
+            <h4>iPhone (Safari)</h4>
+            <ol>
+              <li>Open this app in Safari</li>
+              <li>
+                Tap <b>Share ⬆️ → Add to Home Screen</b>
+              </li>
+              <li>
+                Tap <b>Add</b> — done!
+              </li>
+            </ol>
+            <p className="muted">
+              This is a PWA app, so it can be installed from the browser — no
+              Play Store needed. (An Android APK build via Capacitor is also
+              included — see README.)
+            </p>
+            {deferredInstall && (
+              <button
+                className="primary-btn"
+                type="button"
+                onClick={installNow}
+              >
+                ⬇️ Install Now
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {toastMsg && <div className="toast">{toastMsg}</div>}
+    </>
+  );
+}

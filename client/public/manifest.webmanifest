@@ -1,0 +1,14 @@
+{
+  "name": "ChatApp — Real-time Chat",
+  "short_name": "ChatApp",
+  "description": "Real-time chat with photo and video sharing via Cloudinary.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#ffffff",
+  "theme_color": "#6d28d9",
+  "icons": [
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}
